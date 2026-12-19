@@ -26,7 +26,8 @@ type ChatResponse = {
 };
 
 export class ProviderError extends Error {
-  constructor(message: string, public status = 502) {
+  /** `detail` is the provider's raw error: for the server log only, never the client. */
+  constructor(message: string, public status = 502, public detail?: string) {
     super(message);
   }
 }
@@ -85,9 +86,9 @@ async function chat(url: string, headers: Record<string, string>, body: object) 
   const content = json.choices?.[0]?.message?.content;
   if (!res.ok || !content) {
     const raw = json.error?.metadata?.raw;
-    const detail = raw ? ` (${String(typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, 160)})` : "";
+    const detail = raw ? String(typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, 300) : undefined;
     const reason = json.error?.message ?? (res.ok ? "empty reply" : `HTTP ${res.status}`);
-    throw new ProviderError(`${reason}${detail}`, res.status);
+    throw new ProviderError(reason, res.status, detail);
   }
   return { json, content };
 }
@@ -183,7 +184,13 @@ export async function enhancePrompt(idea: string, model: string, key: string | n
         return { result: await enhanceWithOpenRouter(idea, m, key), attempts };
       } catch (err) {
         attempts.push(`${m}: ${(err as Error).message}`);
-        coolingUntil.set(m, Date.now() + MODEL_COOLDOWN_MS);
+        if (err instanceof ProviderError && err.detail) logProviderError(`enhance ${m}`, err.detail);
+        // Cooldown is shared by every caller, so only model-side failures count
+        // (rate limit, server error, empty reply), never a caller's bad key.
+        const status = err instanceof ProviderError ? err.status : 0;
+        if (status === 429 || status >= 500 || (status >= 200 && status < 300)) {
+          coolingUntil.set(m, Date.now() + MODEL_COOLDOWN_MS);
+        }
         // A bad key fails the same way on every model.
         if (err instanceof ProviderError && err.status === 401) break;
       }
