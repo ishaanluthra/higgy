@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     const { result, attempts } = await enhancePrompt(idea, body?.model ?? "auto", key);
     return Response.json({ ...result, keySource: source, attempts });
   } catch (err) {
-    const status = err instanceof ProviderError ? 502 : 500;
+    const status = err instanceof ProviderError ? (err.status === 400 ? 400 : 502) : 500;
     return Response.json({ error: (err as Error).message }, { status });
   }
 }

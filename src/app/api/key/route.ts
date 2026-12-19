@@ -5,6 +5,8 @@ import type { KeyInfo } from "@/lib/types";
 export async function GET(request: Request) {
   const { key, source } = resolveKey(request);
   if (!key) return Response.json({ source } satisfies KeyInfo);
+  // The server key's spend is the host's business, not every visitor's.
+  if (source === "server") return Response.json({ source } satisfies KeyInfo);
   try {
     return Response.json({ source, ...(await getKeyInfo(key)) } satisfies KeyInfo);
   } catch (err) {

@@ -145,6 +145,10 @@ async function enhanceWithPollinations(idea: string): Promise<EnhanceResult> {
  * of those fail, it uses Pollinations, which needs no key.
  */
 export async function enhancePrompt(idea: string, model: string, key: string | null) {
+  // Only free models, ever: a caller must not be able to spend credits on a key.
+  if (model && model !== "auto" && !model.endsWith(":free")) {
+    throw new ProviderError("Only free models (ids ending in :free) are allowed.", 400);
+  }
   const attempts: string[] = [];
   if (key) {
     let candidates: string[] = [];
@@ -152,6 +156,9 @@ export async function enhancePrompt(idea: string, model: string, key: string | n
       candidates = (await listFreeModels()).map((m) => m.id);
     } catch {
       candidates = PREFERRED_FREE_MODELS;
+    }
+    if (model && model !== "auto" && !candidates.includes(model)) {
+      throw new ProviderError(`${model} is not in OpenRouter's current free model list.`, 400);
     }
     const order = model && model !== "auto" ? [model, ...candidates.filter((c) => c !== model)] : candidates;
     for (const m of order.slice(0, MAX_OPENROUTER_ATTEMPTS)) {

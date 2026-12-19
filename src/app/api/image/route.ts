@@ -10,8 +10,15 @@ export async function POST(request: Request) {
   const prompt = body?.prompt?.trim();
   if (!prompt) return Response.json({ error: "Prompt is empty." }, { status: 400 });
 
-  const account = request.headers.get("x-cf-account")?.trim() || process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  const token = request.headers.get("x-cf-token")?.trim() || process.env.CLOUDFLARE_API_TOKEN?.trim();
+  // Caller credentials are used as a pair or not at all; never mix a caller's
+  // account id with the server's token.
+  const callerAccount = request.headers.get("x-cf-account")?.trim();
+  const callerToken = request.headers.get("x-cf-token")?.trim();
+  if (Boolean(callerAccount) !== Boolean(callerToken)) {
+    return Response.json({ error: "Set both the Cloudflare account ID and API token in Settings." }, { status: 400 });
+  }
+  const account = callerAccount || process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const token = callerToken || process.env.CLOUDFLARE_API_TOKEN?.trim();
   if (!account || !token) {
     return Response.json({ error: "Cloudflare account ID and API token are not set. Add them in Settings." }, { status: 400 });
   }

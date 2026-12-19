@@ -189,6 +189,13 @@ export function KeyStatus({ info }: { info: KeyInfo | null }) {
       </p>
     );
   }
+  if (info.source === "server") {
+    return (
+      <p className="text-sm text-muted">
+        Using this server&apos;s OpenRouter key. Its spend and limits are visible only to the host. Add your own key in Settings to see yours here.
+      </p>
+    );
+  }
   if (info.error) {
     return (
       <p className="text-sm text-bad">
