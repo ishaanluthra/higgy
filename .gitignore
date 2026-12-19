@@ -10,3 +10,9 @@ dist/
 .vercel
 public/generations/
 *.db
+
+# local agent config
+.claude/
+*.tsbuildinfo
+next-env.d.ts
+*.pem

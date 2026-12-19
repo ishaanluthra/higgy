@@ -1,74 +1,54 @@
 # CLAUDE.md — Higgy
 
-Guidance for Claude (and any coding agent) working in this repo. Read this first, then `PROGRESS.md`.
+Guidance for Claude (and any coding agent) working in this repo. Read this first, then `PROGRESS.md` and `AGENTS.md`.
+
+@AGENTS.md
 
 ## What Higgy is
 
-Higgy is a Higgsfield-style AI creative studio: type a prompt, pick a cinematic preset / camera move / style, get images (and later short videos). The twist: it runs on **free AI tokens** — OpenRouter `:free` models plus other free-tier providers — so it costs nothing to run for personal use.
+Higgy is a free, open-source cinematic AI image studio inspired by the Higgsfield *workflow*: type an idea, pick a look and a camera shot, generate. Everything runs on **free AI tiers** and the app shows every token it uses.
 
-Higgy is inspired by Higgsfield's *workflow*, not a copy of its brand. Do not use Higgsfield's name, logo, copy, preset names or visual assets in the product.
+Higgy is not a copy of Higgsfield's brand. Never use Higgsfield's name, logo, copy, preset names or visual assets in the product.
 
-## Core features (target)
+## Hard rules
 
-1. **Prompt studio** — text box, aspect ratio, style preset, "enhance prompt" button.
-2. **Prompt enhancer** — free LLM on OpenRouter rewrites a short idea into a detailed cinematic prompt (lighting, lens, camera move, mood).
-3. **Image generation** — via a free image provider (see Providers).
-4. **Presets** — our own named presets (e.g. "Neon Noir", "Golden Hour", "Dolly Zoom") that inject prompt fragments.
-5. **Gallery / history** — every generation saved with prompt, preset, model, seed.
-6. **Video (stretch)** — image-to-video or text-to-video when a free/cheap provider is wired.
+- **$0 to run.** Only free models and free tiers. Never add a paid provider or a paid model default without asking.
+- **No keys in the repo.** Keys come from the user's browser (Settings, `localStorage`) or the server's `.env.local` (gitignored). Before every commit, scan the diff for `sk-or-`, `sk_`, tokens and account IDs.
+- **AI calls with keys run server-side** in `src/app/api/*`. The server never logs, stores or returns a key.
+- **Show usage.** Every text or image call logs a `UsageEvent` (`logUsage` in `src/lib/store.ts`) so the Usage page stays truthful. Mark estimated token counts `estimated: true`.
 
 ## Stack
 
-- **Next.js (App Router) + TypeScript**, Node 22+ (local: Node 26).
-- **Tailwind CSS** for styling. Dark, cinematic UI.
-- **AI calls happen server-side only** (route handlers / server actions). API keys never reach the browser.
-- Storage: start with local (SQLite or JSON + `public/generations/`); move to hosted DB/blob later.
-- Package manager: `npm` unless changed here.
+Next.js 16 App Router (Cache Components on) · React 19 · TypeScript · Tailwind CSS 4. Node 22+.
+Next.js 16 differs from older versions: read `node_modules/next/dist/docs/` before writing Next.js code.
 
-Before writing code against any library (Next.js, OpenRouter SDK, AI SDK, etc.), check current docs — APIs drift. For Next.js, read `node_modules/next/dist/docs/` after install.
+## Providers
 
-## Providers (free-first)
-
-All provider code lives behind one interface in `src/lib/providers/` so providers can be swapped without touching UI.
-
-| Job | Primary | Fallback | Notes |
+| Job | Provider | Where | Notes |
 |---|---|---|---|
-| Prompt enhance (text) | OpenRouter, a `:free` model | another `:free` model | OpenAI-compatible API at `https://openrouter.ai/api/v1`. Free models are rate-limited and the list changes — keep model IDs in config, not hardcoded. |
-| Image gen | Free image provider (candidates: Pollinations, Hugging Face Inference free tier, Cloudflare Workers AI free tier, OpenRouter image models if any are free) | next provider in list | Verify current free availability before wiring. |
-| Video gen | TBD | — | Free video is rare; design the interface now, wire later. |
+| Prompt enhance | OpenRouter `:free` models | `src/lib/llm.ts` | Live list from `/api/v1/models`, preferred order in `src/config/models.ts`. Tries up to 3 models, then Pollinations. Key from `x-openrouter-key` header or `OPENROUTER_API_KEY`. |
+| Prompt enhance (no key) | Pollinations text GET | `src/lib/llm.ts` | 1 reply / 45 s / IP, 100 a day. Reports no usage, so tokens are estimated. |
+| Images (default) | Pollinations classic | `src/lib/image.ts`, `Studio.tsx` | Loaded by `<img>` in the browser (a cross-origin `fetch` is blocked by a Turnstile check). Over the limit it returns a fixed-size notice card, detected by comparing natural size to the requested size, then retried after the 45 s cooldown. |
+| Images (fast) | Cloudflare Workers AI `flux-1-schnell` | `src/app/api/image/route.ts` | Square output only. Returns base64, stored in IndexedDB (`src/lib/imagedb.ts`). Creds from `x-cf-account`/`x-cf-token` headers or env. |
 
-Rules:
-- Model IDs and provider order come from `src/config/models.ts` (or env), never scattered through code.
-- Every provider call: timeout, clear error, automatic fallback to next provider on 429/5xx.
-- Log which provider + model produced each generation (store it with the result).
+Provider limits and endpoints change. Check them live before changing provider code.
 
-## Env vars
-
-Defined in `.env.example`; real values in `.env.local` (gitignored). Never commit keys.
+## Layout
 
 ```
-OPENROUTER_API_KEY=
-HF_TOKEN=
-CLOUDFLARE_ACCOUNT_ID=
-CLOUDFLARE_API_TOKEN=
-```
-
-## Project layout (planned)
-
-```
-src/
-  app/                 # Next.js routes (studio, gallery, api/)
-  components/          # UI
-  lib/providers/       # one file per provider + shared interface
-  lib/presets.ts       # preset definitions
-  config/models.ts     # model IDs + provider order
-PROGRESS.md            # living status log
+src/app/page.tsx            app shell, tabs (Studio stays mounted while hidden)
+src/app/api/enhance         POST idea -> cinematic prompt + usage
+src/app/api/models          GET live free OpenRouter models (cached 1h)
+src/app/api/key             GET OpenRouter key spend/limit (never echoes the key)
+src/app/api/image           POST Cloudflare image generation
+src/components/             Studio, ImageCard, Gallery, Usage, SettingsPanel, icons
+src/lib/                    llm.ts (server), image.ts, presets.ts, store.ts, imagedb.ts, format.ts, types.ts
+src/config/models.ts        provider URLs, preferred free models
 ```
 
 ## Working rules
 
-- **Update `PROGRESS.md`** at the end of every work session: what got done, what's next, blockers. Tick boxes, don't delete history.
-- Small commits, one feature each, clear messages.
-- Keep it runnable: `npm run dev` must work on `main` after every commit.
-- Run `npm run lint` and `npm run build` before calling a feature done.
-- Don't add paid services or paid model defaults without asking.
+- Update `PROGRESS.md` at the end of every session: done, next, blockers.
+- Small commits, one feature each.
+- Before calling something done: `npm run lint`, `npm run build`, and try it in a browser.
+- Keep the dark design tokens in `src/app/globals.css`; don't hardcode new colors in components.
