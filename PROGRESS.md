@@ -26,14 +26,19 @@ Living status log. Newest session on top. Tick boxes as things land.
 - [x] OpenRouter key status (spend, limit, tier)
 
 ### Phase 4 — Next
-- [ ] Verify Cloudflare flow end to end with a real free account
-- [ ] Verify OpenRouter enhance end to end with a real free key
+- [x] Verify Cloudflare flow end to end with a real free account
+- [x] Verify OpenRouter enhance end to end with a real free key
 - [ ] Deploy a live demo (Vercel or Cloudflare Pages) with no server keys
 - [ ] Aspect ratios for Cloudflare (crop or another free model)
 - [ ] Image-to-image / reference image
 - [ ] Video (stretch): look for a free image-to-video tier
 
 ## Session log
+
+### 2026-12-19 (3)
+- Fixed Cloudflare: flux-1-schnell's input schema now rejects `seed`; removed it. Image generated end to end in the UI (about 2.5 s).
+- Fixed OpenRouter: free models are often rate-limited upstream, and reasoning models replied empty at 300 max tokens. Raised to 1500 with `reasoning: {effort: low, exclude: true}`, try up to 5 free models, and skip models that failed in the last 2 minutes. Enhance verified with a real key.
+- Added server-side error logging with keys masked.
 
 ### 2026-12-19 (2)
 - Built the app: studio, gallery, usage, settings, 4 API routes.

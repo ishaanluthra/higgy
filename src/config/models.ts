@@ -13,7 +13,7 @@ export const PREFERRED_FREE_MODELS = [
 ];
 
 /** Max OpenRouter models tried per request before falling back to Pollinations. */
-export const MAX_OPENROUTER_ATTEMPTS = 3;
+export const MAX_OPENROUTER_ATTEMPTS = 5;
 
 export const POLLINATIONS_TEXT_URL = "https://text.pollinations.ai/";
 export const POLLINATIONS_IMAGE_BASE = "https://image.pollinations.ai/prompt/";

@@ -11,7 +11,7 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, { name: string; model: str
   cloudflare: {
     name: "Cloudflare Workers AI",
     model: "@cf/black-forest-labs/flux-1-schnell",
-    note: "Free account. About 10,000 neurons a day, fast FLUX images. Square output.",
+    note: "Free account. About 10,000 neurons a day, fast FLUX images. Square output, no seed control.",
   },
 };
 

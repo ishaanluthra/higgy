@@ -1,5 +1,6 @@
 import { IMAGE_PROVIDERS } from "@/lib/image";
 import { REQUEST_TIMEOUT_MS } from "@/config/models";
+import { logProviderError } from "@/lib/llm";
 
 /**
  * Cloudflare Workers AI image generation. The browser's own account id and
@@ -32,7 +33,8 @@ export async function POST(request: Request) {
     const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ prompt: prompt.slice(0, 2048), seed: body?.seed, steps: 6 }),
+      // The model's input schema rejects unknown fields; it takes no seed.
+      body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 6 }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const json = (await res.json().catch(() => ({}))) as {
@@ -42,10 +44,12 @@ export async function POST(request: Request) {
     };
     if (!res.ok || !json.result?.image) {
       const message = json.errors?.[0]?.message ?? `HTTP ${res.status}`;
+      logProviderError("image", `HTTP ${res.status} ${JSON.stringify(json.errors ?? json).slice(0, 500)}`);
       return Response.json({ error: `Cloudflare: ${message}` }, { status: res.status === 429 ? 429 : 502 });
     }
     return Response.json({ image: json.result.image, mime: "image/jpeg", model, ms: Date.now() - started });
   } catch (err) {
+    logProviderError("image", (err as Error).message);
     return Response.json({ error: `Cloudflare: ${(err as Error).message}` }, { status: 502 });
   }
 }

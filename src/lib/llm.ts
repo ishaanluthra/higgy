@@ -22,7 +22,7 @@ type ChatResponse = {
   model?: string;
   choices?: { message?: { content?: string } }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number };
-  error?: { message?: string };
+  error?: { message?: string; metadata?: { raw?: unknown; provider_name?: string } };
 };
 
 export class ProviderError extends Error {
@@ -44,6 +44,14 @@ export async function listFreeModels(): Promise<FreeModel[]> {
     .filter((m) => m.id.endsWith(":free") && (m.architecture?.output_modalities ?? ["text"]).includes("text"))
     .map((m) => ({ id: m.id, name: m.name, context: m.context_length }))
     .sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
+}
+
+/** Free models that just failed (rate-limited, empty reply) are skipped for a while. */
+const MODEL_COOLDOWN_MS = 2 * 60_000;
+const coolingUntil = new Map<string, number>();
+
+function isCooling(id: string) {
+  return (coolingUntil.get(id) ?? 0) > Date.now();
 }
 
 function rank(id: string) {
@@ -76,7 +84,10 @@ async function chat(url: string, headers: Record<string, string>, body: object) 
   const json = (await res.json().catch(() => ({}))) as ChatResponse;
   const content = json.choices?.[0]?.message?.content;
   if (!res.ok || !content) {
-    throw new ProviderError(json.error?.message ?? `HTTP ${res.status}`, res.status);
+    const raw = json.error?.metadata?.raw;
+    const detail = raw ? ` (${String(typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, 160)})` : "";
+    const reason = json.error?.message ?? (res.ok ? "empty reply" : `HTTP ${res.status}`);
+    throw new ProviderError(`${reason}${detail}`, res.status);
   }
   return { json, content };
 }
@@ -92,7 +103,10 @@ async function enhanceWithOpenRouter(idea: string, model: string, key: string): 
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: idea },
       ],
-      max_tokens: 300,
+      // Reasoning models spend tokens thinking before they answer; leave room,
+      // and ask OpenRouter to keep the thinking out of the reply.
+      max_tokens: 1500,
+      reasoning: { effort: "low", exclude: true },
       temperature: 0.8,
       usage: { include: true },
     },
@@ -160,12 +174,16 @@ export async function enhancePrompt(idea: string, model: string, key: string | n
     if (model && model !== "auto" && !candidates.includes(model)) {
       throw new ProviderError(`${model} is not in OpenRouter's current free model list.`, 400);
     }
-    const order = model && model !== "auto" ? [model, ...candidates.filter((c) => c !== model)] : candidates;
+    const rest = candidates.filter((c) => c !== model);
+    // Healthy models first; cooling ones stay at the end as a last resort.
+    const ordered = [...rest.filter((c) => !isCooling(c)), ...rest.filter(isCooling)];
+    const order = model && model !== "auto" ? [model, ...ordered] : ordered;
     for (const m of order.slice(0, MAX_OPENROUTER_ATTEMPTS)) {
       try {
         return { result: await enhanceWithOpenRouter(idea, m, key), attempts };
       } catch (err) {
         attempts.push(`${m}: ${(err as Error).message}`);
+        coolingUntil.set(m, Date.now() + MODEL_COOLDOWN_MS);
         // A bad key fails the same way on every model.
         if (err instanceof ProviderError && err.status === 401) break;
       }
@@ -199,6 +217,12 @@ export async function getKeyInfo(key: string) {
     limitRemaining: json.data.limit_remaining ?? null,
     isFreeTier: json.data.is_free_tier,
   };
+}
+
+/** Logs a provider failure for the host, with anything key-like masked. */
+export function logProviderError(route: string, message: string) {
+  const safe = message.replace(/(sk-or-v1-|sk_|Bearer\s+)[\w-]+/g, "$1***");
+  console.error(`[higgy] ${route}: ${safe}`);
 }
 
 /** Browser-supplied key wins; the server's env key is the fallback. */
